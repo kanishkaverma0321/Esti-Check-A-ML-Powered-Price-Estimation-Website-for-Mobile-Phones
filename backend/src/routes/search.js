@@ -38,21 +38,56 @@ function computeBestOffer(offers) {
 }
 
 router.post("/search", async (req, res) => {
-  const { phone, variant, url, sku } = req.body || {};
+  let { brand, model, storage, phone, variant, query } = req.body || {};
 
-  if (!phone) {
-    return res.status(400).json({ error: "phone is required" });
+  // Step 1: validate input
+  // Allow either (query/phone) OR (brand+model+storage)
+  const effectiveQuery = query || phone;
+
+  if (!effectiveQuery && (!brand || !model || !storage)) {
+    return res.status(400).json({
+      error: "Either 'query' (or 'phone') OR ('brand', 'model', and 'storage') are required"
+    });
   }
 
-  const args = { phone, variant, url, sku };
+  // If specific parts provided, construct query
+  if (!effectiveQuery) {
+    query = `${brand} ${model} ${storage}`;
+  } else {
+    query = effectiveQuery;
+    // If storage is provided separately, append it for stricter searching
+    if (storage && !query.toLowerCase().includes(storage.toLowerCase())) {
+      query = `${query} ${storage}`;
+    }
+  }
+
+  // Step 3: keep args structure compatible with existing code
+  const args = {
+    phone: query,
+    query: query,
+    variant
+  };
 
   try {
-    logger.info({ phone, variant }, "🔎 /api/search request");
+    logger.info({ query, variant }, "🔎 /api/search request");
 
-    // Run aggregator (returns array of offers)
-    const offers = Array.isArray(await aggregateOffers(args))
-      ? await aggregateOffers(args)
-      : await aggregateOffers(args);
+    // Run aggregator (returns object { offers, fair_price, ... } OR array)
+    const result = await aggregateOffers(args);
+
+    // Handle both object return (new) and array return (legacy support)
+    let offers = [];
+    let aggFairPrice = null;
+    let aggBestOffer = null;
+    let searchLinks = [];
+
+    if (Array.isArray(result)) {
+      offers = result;
+    } else if (result && typeof result === 'object') {
+      offers = Array.isArray(result.offers) ? result.offers : [];
+      aggFairPrice = result.fair_price;
+      aggBestOffer = result.best_offer;
+      searchLinks = result.searchLinks || [];
+    }
 
     const arr = Array.isArray(offers) ? offers : [];
 
@@ -69,17 +104,18 @@ router.post("/search", async (req, res) => {
     }
 
     // compute a fallback "fair_price" (median of scraped prices) for compatibility
-    const fair_price = numericPrices.length ? computeMedian(numericPrices) : null;
+    // but prefer the one from aggregator if available (which might include ML)
+    const fair_price = aggFairPrice ?? (numericPrices.length ? computeMedian(numericPrices) : null);
 
     // compute best offer (lowest price)
-    const best_offer = computeBestOffer(arr);
+    const best_offer = aggBestOffer ?? computeBestOffer(arr);
 
     // return full payload: offers + best_offer + fair_price (backwards compat)
     return res.json({
-      sku: sku || null,
       fair_price,
       best_offer,
-      offers: arr
+      offers: arr,
+      searchLinks,
     });
   } catch (err) {
     logger.error({ err }, "❌ /api/search failed");

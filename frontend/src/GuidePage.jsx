@@ -1,5 +1,5 @@
 import React, { useState } from 'react';
-import { Search, ChevronDown, ChevronUp, HelpCircle, IndianRupee, BarChart2, Zap } from 'lucide-react';
+import { Search, ChevronDown, ChevronUp, HelpCircle, IndianRupee, BarChart2, Zap, BookOpen } from 'lucide-react';
 
 const GuidePage = () => {
   const [searchQuery, setSearchQuery] = useState('');
@@ -34,171 +34,213 @@ const GuidePage = () => {
   ];
 
   return (
-    <div className="py-8 px-4 sm:px-6 lg:px-8">
+    <div className="min-h-screen pt-32 pb-20 px-4 sm:px-6 lg:px-8 font-sans">
       <div className="max-w-5xl mx-auto">
 
-        <div className="mb-8">
-          <h1 className="text-3xl font-bold text-slate-800 mb-2">User Guide</h1>
-          <p className="text-slate-600">
-            Learn how to use Esti-Check's tools to get accurate price estimates and make informed purchasing decisions.
+        {/* Header */}
+        <div className="text-center mb-12 animate-fade-in">
+          <div className="inline-flex p-4 bg-white/30 backdrop-blur-md rounded-2xl shadow-xl shadow-indigo-500/10 mb-6 ring-1 ring-white/50">
+            <BookOpen className="w-10 h-10 text-indigo-600" />
+          </div>
+          <h1 className="text-4xl md:text-5xl font-extrabold text-slate-900 tracking-tight mb-4">
+            <span className="bg-clip-text text-transparent bg-gradient-to-r from-indigo-600 via-violet-600 to-indigo-600">
+              User Guide
+            </span>
+          </h1>
+          <p className="text-xl text-slate-600 font-medium max-w-2xl mx-auto leading-relaxed">
+            Master Esti-Check's tools to get accurate price estimates and make smart purchasing decisions.
           </p>
         </div>
 
         {/* Search */}
-        <div className="mb-8">
-          <div className="relative">
-            <div className="absolute inset-y-0 left-0 pl-3 flex items-center pointer-events-none">
-              <Search className="h-5 w-5 text-slate-400" />
+        <div className="max-w-xl mx-auto mb-16 animate-slide-up">
+          <div className="relative group">
+            <div className="absolute inset-y-0 left-0 pl-4 flex items-center pointer-events-none">
+              <Search className="h-5 w-5 text-slate-400 group-focus-within:text-indigo-500 transition-colors" />
             </div>
             <input
               type="text"
               placeholder="Search the guide..."
               value={searchQuery}
               onChange={(e) => setSearchQuery(e.target.value)}
-              className="block w-full pl-10 pr-3 py-3 border border-slate-300 rounded-lg focus:ring-2 focus:ring-teal-500 focus:border-transparent bg-white"
+              className="block w-full pl-12 pr-4 py-4 border border-white/40 rounded-2xl focs:ring-2 focus:ring-indigo-500 focus:border-transparent bg-white/60 backdrop-blur-xl shadow-lg shadow-indigo-500/5 text-slate-800 placeholder:text-slate-400 font-medium transition-all outline-none"
             />
           </div>
         </div>
 
-        {/* Table of Contents */}
-        <div className="bg-slate-50 rounded-xl p-6 mb-8 border border-slate-200">
-          <h2 className="text-xl font-semibold text-slate-800 mb-4">Table of Contents</h2>
-          <ul className="space-y-2">
-            <li><a href="#getting-started" className="text-teal-600 hover:text-teal-800 font-medium">Getting Started</a></li>
-            <li><a href="#estimation" className="text-teal-600 hover:text-teal-800 font-medium">Using the Price Estimation Tool</a></li>
-            <li><a href="#recommendations" className="text-teal-600 hover:text-teal-800 font-medium">Understanding Recommendations</a></li>
-            <li><a href="#faq" className="text-teal-600 hover:text-teal-800 font-medium">Frequently Asked Questions</a></li>
-          </ul>
-        </div>
+        <div className="grid grid-cols-1 lg:grid-cols-4 gap-8 animate-slide-up">
 
-        {/* Sections */}
-        <div className="space-y-6">
-
-          {/* Getting Started */}
-          <section id="getting-started" className="bg-white rounded-xl shadow-md border border-slate-100 overflow-hidden">
-            <button
-              onClick={() => toggleSection('getting-started')}
-              className="w-full flex justify-between items-center p-6 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 rounded-full bg-teal-100 flex items-center justify-center text-teal-600">
-                  <Zap className="w-5 h-5" />
-                </div>
-                <h2 className="text-xl font-semibold text-slate-800">Getting Started</h2>
-              </div>
-              {openSections['getting-started'] ? <ChevronUp /> : <ChevronDown />}
-            </button>
-
-            {openSections['getting-started'] && (
-              <div className="px-6 pb-6">
-                <p className="text-slate-700">
-                  Welcome to Esti-Check! This guide will help you navigate our platform and get the most out of our tools.
-                </p>
-
-                <h3 className="font-medium text-slate-800 mt-4 mb-2">Key Features</h3>
-                <ul className="space-y-2">
-                  <li className="flex gap-2">
-                    <IndianRupee className="w-5 h-5 text-teal-600" />
-                    <span><strong>Price Estimation Tool:</strong> Accurate price estimates based on brand, model, and condition.</span>
+          {/* Table of Contents */}
+          <div className="lg:col-span-1">
+            <div className="bg-white/40 backdrop-blur-md rounded-2xl p-6 border border-white/50 shadow-lg sticky top-32">
+              <h2 className="text-lg font-bold text-slate-800 mb-4 px-2">Contents</h2>
+              <ul className="space-y-1">
+                {['getting-started', 'estimation', 'recommendations', 'faq'].map((item) => (
+                  <li key={item}>
+                    <a
+                      href={`#${item}`}
+                      className="block px-3 py-2 rounded-lg text-slate-600 hover:text-indigo-700 hover:bg-white/60 transition-all font-medium text-sm capitalize"
+                    >
+                      {item.replace('-', ' ')}
+                    </a>
                   </li>
-
-                  <li className="flex gap-2">
-                    <BarChart2 className="w-5 h-5 text-teal-600" />
-                    <span><strong>Reasonability Analysis:</strong> Detailed verdict with supporting factors.</span>
-                  </li>
-                </ul>
-              </div>
-            )}
-          </section>
-
-          {/* Estimation */}
-          <section id="estimation" className="bg-white rounded-xl shadow-md border border-slate-100 overflow-hidden">
-            <button
-              onClick={() => toggleSection('estimation')}
-              className="w-full flex justify-between items-center p-6 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-100 rounded-full flex justify-center items-center">
-                  <IndianRupee className="w-5 h-5 text-teal-600" />
-                </div>
-                <h2 className="text-xl font-semibold text-slate-800">Using the Price Estimation Tool</h2>
-              </div>
-
-              {openSections['estimation'] ? <ChevronUp /> : <ChevronDown />}
-            </button>
-
-            {openSections['estimation'] && (
-              <div className="px-6 pb-6 text-slate-700">
-                <p>The tool gives accurate market-based estimates for mobile devices.</p>
-
-                <h3 className="mt-4 mb-2 font-medium">Step 1: Select Brand</h3>
-                <p>Select brands like Samsung, iPhone, OnePlus etc.</p>
-
-                <h3 className="mt-4 mb-2 font-medium">Step 2: Enter Specifications</h3>
-                <p>Include model, condition, and variant details for best accuracy.</p>
-
-                <h3 className="mt-4 mb-2 font-medium">Step 3: Review Results</h3>
-                <ul>
-                  <li>Estimated Price</li>
-                  <li>Reasonability Verdict</li>
-                  <li>Platform Prices</li>
-                  <li>Price Trends</li>
-                </ul>
-              </div>
-            )}
-          </section>
-
-          {/* Recommendations */}
-          <section id="recommendations" className="bg-white rounded-xl shadow-md border border-slate-100 overflow-hidden">
-            <button
-              onClick={() => toggleSection('recommendations')}
-              className="w-full flex justify-between items-center p-6 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-100 rounded-full flex justify-center items-center">
-                  <HelpCircle className="w-5 h-5 text-teal-600" />
-                </div>
-                <h2 className="text-xl font-semibold text-slate-800">Understanding Recommendations</h2>
-              </div>
-
-              {openSections['recommendations'] ? <ChevronUp /> : <ChevronDown />}
-            </button>
-
-            {openSections['recommendations'] && (
-              <div className="px-6 pb-6 text-slate-700">
-                <p>Recommendations help you judge whether a device is worth buying.</p>
-              </div>
-            )}
-          </section>
-
-          {/* FAQ */}
-          <section id="faq" className="bg-white rounded-xl shadow-md border border-slate-100 overflow-hidden">
-            <button
-              onClick={() => toggleSection('faq')}
-              className="w-full flex justify-between items-center p-6 text-left"
-            >
-              <div className="flex items-center gap-3">
-                <div className="w-10 h-10 bg-teal-100 rounded-full flex justify-center items-center">
-                  <HelpCircle className="w-5 h-5 text-teal-600" />
-                </div>
-                <h2 className="text-xl font-semibold text-slate-800">Frequently Asked Questions</h2>
-              </div>
-
-              {openSections['faq'] ? <ChevronUp /> : <ChevronDown />}
-            </button>
-
-            {openSections['faq'] && (
-              <div className="px-6 pb-6 text-slate-700 space-y-4">
-                {faqs.map((faq, idx) => (
-                  <div key={idx} className="border-b pb-4 last:border-none">
-                    <h3 className="font-medium text-slate-800">{faq.question}</h3>
-                    <p className="text-slate-700">{faq.answer}</p>
-                  </div>
                 ))}
-              </div>
-            )}
-          </section>
+              </ul>
+            </div>
+          </div>
 
+          {/* Sections */}
+          <div className="lg:col-span-3 space-y-6">
+
+            {/* Getting Started */}
+            <section id="getting-started" className="bg-white/70 backdrop-blur-md rounded-3xl shadow-xl shadow-indigo-500/5 border border-white/60 overflow-hidden transition-all hover:shadow-indigo-500/10 hover:-translate-y-1 duration-300">
+              <button
+                onClick={() => toggleSection('getting-started')}
+                className="w-full flex justify-between items-center p-8 text-left group"
+              >
+                <div className="flex items-center gap-5">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform shadow-inner">
+                    <Zap className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-800 group-hover:text-indigo-700 transition-colors">Getting Started</h2>
+                </div>
+                <div className={`p-2 rounded-full bg-slate-50 text-slate-400 group-hover:text-indigo-500 transition-all ${openSections['getting-started'] ? 'rotate-180 bg-indigo-50' : ''}`}>
+                  {openSections['getting-started'] ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </div>
+              </button>
+
+              {openSections['getting-started'] && (
+                <div className="px-8 pb-8 pt-2">
+                  <p className="text-slate-600 text-lg leading-relaxed mb-6">
+                    Welcome to Esti-Check! This guide will help you navigate our platform and get the most out of our AI-powered estimation tools.
+                  </p>
+
+                  <h3 className="font-bold text-slate-900 text-lg mb-4 flex items-center gap-2">
+                    <span className="w-1.5 h-1.5 rounded-full bg-indigo-500"></span> Key Features
+                  </h3>
+                  <div className="grid sm:grid-cols-2 gap-4">
+                    <div className="p-4 rounded-2xl bg-white/50 border border-white/50 hover:bg-white/80 transition-colors">
+                      <div className="flex items-center gap-3 mb-2">
+                        <IndianRupee className="w-5 h-5 text-emerald-600" />
+                        <span className="font-bold text-slate-800">Price Estimation</span>
+                      </div>
+                      <p className="text-slate-500 text-sm">Accurate market-based estimates based on brand, model, and condition.</p>
+                    </div>
+
+                    <div className="p-4 rounded-2xl bg-white/50 border border-white/50 hover:bg-white/80 transition-colors">
+                      <div className="flex items-center gap-3 mb-2">
+                        <BarChart2 className="w-5 h-5 text-violet-600" />
+                        <span className="font-bold text-slate-800">Reasonability Analysis</span>
+                      </div>
+                      <p className="text-slate-500 text-sm">Detailed verdict with supporting factors and market trends.</p>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Estimation */}
+            <section id="estimation" className="bg-white/70 backdrop-blur-md rounded-3xl shadow-xl shadow-indigo-500/5 border border-white/60 overflow-hidden transition-all hover:shadow-indigo-500/10 hover:-translate-y-1 duration-300">
+              <button
+                onClick={() => toggleSection('estimation')}
+                className="w-full flex justify-between items-center p-8 text-left group"
+              >
+                <div className="flex items-center gap-5">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform shadow-inner">
+                    <IndianRupee className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-800 group-hover:text-indigo-700 transition-colors">Using the Tool</h2>
+                </div>
+                <div className={`p-2 rounded-full bg-slate-50 text-slate-400 group-hover:text-indigo-500 transition-all ${openSections['estimation'] ? 'rotate-180 bg-indigo-50' : ''}`}>
+                  {openSections['estimation'] ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </div>
+              </button>
+
+              {openSections['estimation'] && (
+                <div className="px-8 pb-8 pt-2 text-slate-600 leading-relaxed text-lg">
+                  <p className="mb-6">The tool gives accurate market-based estimates for mobile devices in 3 simple steps.</p>
+
+                  <div className="space-y-4">
+                    <div className="flex gap-4">
+                      <div className="flex-none w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-sm">1</div>
+                      <div>
+                        <h4 className="font-bold text-slate-900">Select Brand</h4>
+                        <p className="text-slate-500 text-sm mt-1">Choose from popular brands like Apple, Samsung, OnePlus etc.</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-4">
+                      <div className="flex-none w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-sm">2</div>
+                      <div>
+                        <h4 className="font-bold text-slate-900">Enter Specifications</h4>
+                        <p className="text-slate-500 text-sm mt-1">Include model, condition, and variant details for best accuracy.</p>
+                      </div>
+                    </div>
+                    <div className="flex gap-4">
+                      <div className="flex-none w-8 h-8 rounded-full bg-indigo-100 text-indigo-700 font-bold flex items-center justify-center text-sm">3</div>
+                      <div>
+                        <h4 className="font-bold text-slate-900">Review Results</h4>
+                        <p className="text-slate-500 text-sm mt-1">Get an instant Fair Price, Reasonability Verdict, and Live Market Links.</p>
+                      </div>
+                    </div>
+                  </div>
+                </div>
+              )}
+            </section>
+
+            {/* Recommendations */}
+            <section id="recommendations" className="bg-white/70 backdrop-blur-md rounded-3xl shadow-xl shadow-indigo-500/5 border border-white/60 overflow-hidden transition-all hover:shadow-indigo-500/10 hover:-translate-y-1 duration-300">
+              <button
+                onClick={() => toggleSection('recommendations')}
+                className="w-full flex justify-between items-center p-8 text-left group"
+              >
+                <div className="flex items-center gap-5">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform shadow-inner">
+                    <HelpCircle className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-800 group-hover:text-indigo-700 transition-colors">Recommendations</h2>
+                </div>
+                <div className={`p-2 rounded-full bg-slate-50 text-slate-400 group-hover:text-indigo-500 transition-all ${openSections['recommendations'] ? 'rotate-180 bg-indigo-50' : ''}`}>
+                  {openSections['recommendations'] ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </div>
+              </button>
+
+              {openSections['recommendations'] && (
+                <div className="px-8 pb-8 pt-2 text-slate-600 text-lg">
+                  <p>Our intelligent recommendation engine analyzes the price-to-performance ratio to help you decide if a deal is "Fair", "Great", or "Overpriced".</p>
+                </div>
+              )}
+            </section>
+
+            {/* FAQ */}
+            <section id="faq" className="bg-white/70 backdrop-blur-md rounded-3xl shadow-xl shadow-indigo-500/5 border border-white/60 overflow-hidden transition-all hover:shadow-indigo-500/10 hover:-translate-y-1 duration-300">
+              <button
+                onClick={() => toggleSection('faq')}
+                className="w-full flex justify-between items-center p-8 text-left group"
+              >
+                <div className="flex items-center gap-5">
+                  <div className="w-12 h-12 rounded-2xl bg-indigo-50 flex items-center justify-center text-indigo-600 group-hover:scale-110 transition-transform shadow-inner">
+                    <BookOpen className="w-6 h-6" />
+                  </div>
+                  <h2 className="text-2xl font-bold text-slate-800 group-hover:text-indigo-700 transition-colors">FAQ</h2>
+                </div>
+                <div className={`p-2 rounded-full bg-slate-50 text-slate-400 group-hover:text-indigo-500 transition-all ${openSections['faq'] ? 'rotate-180 bg-indigo-50' : ''}`}>
+                  {openSections['faq'] ? <ChevronUp className="w-5 h-5" /> : <ChevronDown className="w-5 h-5" />}
+                </div>
+              </button>
+
+              {openSections['faq'] && (
+                <div className="px-8 pb-8 pt-2 space-y-6">
+                  {faqs.map((faq, idx) => (
+                    <div key={idx} className="pb-6 border-b border-slate-100 last:border-none last:pb-0">
+                      <h3 className="font-bold text-slate-800 text-lg mb-2">{faq.question}</h3>
+                      <p className="text-slate-600 leading-relaxed">{faq.answer}</p>
+                    </div>
+                  ))}
+                </div>
+              )}
+            </section>
+
+          </div>
         </div>
 
       </div>

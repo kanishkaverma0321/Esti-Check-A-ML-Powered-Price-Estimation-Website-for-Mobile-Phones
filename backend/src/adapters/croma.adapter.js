@@ -5,50 +5,80 @@ const URLS = process.env.CROMA_URLS ? JSON.parse(process.env.CROMA_URLS) : [];
 
 export const cromaAdapter = {
   siteName: "Croma Refurbished",
-  async searchAndFetch() {
-    if (!Array.isArray(URLS) || URLS.length === 0) return [];
-    const outs = [];
-    for (const url of URLS) {
-      try {
-        const { html, price } = await fetchCromaPrice(url);
-        if (price) {
-          outs.push({ site: "Croma Refurbished", price, currency: "INR", url, ts: Date.now() });
-          console.log(`✅ Croma: ₹${price} ← ${url}`);
-        } else {
-          console.warn(`⚠️ Croma: No price found → ${url}`);
-        }
-      } catch (e) {
-        console.error("Croma error:", e.message);
+  async searchAndFetch({ phone }) {
+    if (!phone) return [];
+
+    // Croma search URL
+    // e.g. https://www.croma.com/search/?text=iphone+13+refurbished
+    const query = encodeURIComponent(`${phone} refurbished`);
+    const searchUrl = `https://www.croma.com/search/?text=${query}`;
+    console.log(`🔎 Croma searching: ${searchUrl}`);
+
+    try {
+      const { html, price } = await fetchCromaPrice(searchUrl);
+      if (price) {
+        console.log(`✅ Croma: ₹${price} ← ${searchUrl}`);
+        return [{
+          site: "Croma Refurbished",
+          price,
+          currency: "INR",
+          url: searchUrl,
+          ts: Date.now()
+        }];
+      } else {
+        console.warn(`⚠️ Croma: No price found for search.`);
+        return [];
       }
+    } catch (e) {
+      console.error("Croma error:", e.message);
+      return [];
     }
-    return outs;
   },
 };
 export default { cromaAdapter };
 
 async function fetchCromaPrice(url) {
+  console.log("🧭 Launching Croma browser...", url);
   const browser = await chromium.launch({ headless: true });
-  const page = await browser.newPage();
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+  const context = await browser.newContext({
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+  });
+  const page = await context.newPage();
+
   let price = null;
 
   try {
-    await page.waitForSelector(".price", { timeout: 10000 });
-    const text = await page.$eval(".price", (el) => el.innerText);
-    price = toNumber(text);
-  } catch {
-    const html = await page.content();
-    const $ = cheerio.load(html);
-    const txt =
-      $(".price").first().text() ||
-      $('[itemprop="price"]').attr("content") ||
-      $("meta[name='price']").attr("content");
-    price = toNumber(txt);
-  }
+    await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
 
-  const html = await page.content();
-  await browser.close();
-  return { html, price };
+    // Evaluate in page context to find the first product card
+    const data = await page.evaluate(() => {
+      const productCard = document.querySelector('.product-item') || document.querySelector('.cp-product-box');
+      if (!productCard) return null;
+
+      const priceEl = productCard.querySelector('.amount') || productCard.querySelector('.new-price') || productCard.querySelector('[data-testid="new-price"]');
+      const titleEl = productCard.querySelector('.product-title') || productCard.querySelector('h3 a');
+
+      if (!priceEl) return null;
+
+      return {
+        priceText: priceEl.innerText,
+        title: titleEl ? titleEl.innerText : '',
+        url: titleEl && titleEl.href ? titleEl.href : null
+      };
+    });
+
+    if (data && data.priceText) {
+      price = toNumber(data.priceText);
+      console.log("💰 Croma found price:", price);
+    }
+
+  } catch (err) {
+    console.error("Croma scrape error:", err.message);
+  } finally {
+    const html = await page.content().catch(() => "");
+    await browser.close();
+    return { html, price };
+  }
 }
 
 function toNumber(str = "") {

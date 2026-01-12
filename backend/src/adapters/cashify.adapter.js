@@ -9,37 +9,128 @@ const URLS = process.env.CASHIFY_URLS ? JSON.parse(process.env.CASHIFY_URLS) : [
 const DEBUG = String(process.env.DEBUG_CASHIFY || "") === "1";
 
 export const cashifyAdapter = {
-  async searchAndFetch() {
-    if (!Array.isArray(URLS) || URLS.length === 0) return [];
-    const outs = [];
-    for (const url of URLS) {
+  siteName: "Cashify",
+  async searchAndFetch({ query, phone }) {
+    const q = query || phone;
+    if (!q) return [];
+
+    // 1. Try to find a matching URL in the .env list first
+    const cleanPhone = phone.toLowerCase().replace(/[^a-z0-9]+/g, "");
+    const envMatch = URLS.find(u => u.toLowerCase().replace(/[^a-z0-9]+/g, "").includes(cleanPhone));
+
+    let candidates = [];
+    if (envMatch) {
+      candidates.push(envMatch);
+      console.log(`🔎 Cashify: Found match in .env list: ${envMatch}`);
+    }
+
+    // 2. Construct dynamic candidates
+    const slug = q.toLowerCase().replace(/ /g, "-");
+
+    // Heuristic 1: Renewed <slug> (Generic)
+    candidates.push(`https://www.cashify.in/buy-refurbished-mobile-phones/renewed-${slug}`);
+
+    // Heuristic 2: Use the user provided Refurbished Base URL for logging context or fallback logic
+    if (process.env.CASHIFY_SEARCH_URL) {
+      // We log this as the "Source" of our search logic, though we construct direct product links.
+      // Cashify doesn't support query params well for refurbished searches directly to api.
+    }
+
+    console.log(`🔎 Cashify searching candidates for: ${q}`);
+
+    for (const url of candidates) {
       try {
-        const { html, price } = await fetchCashifyPrice(url);
+        // 1. Try Axios first
+        const price = await fetchCashifyPriceAxios(url);
         if (price) {
-          outs.push({
-            site: "Cashify",
-            price,
-            currency: "INR",
-            url,
-            ts: Date.now(),
-          });
-          console.log(`✅ Cashify: ₹${price} ← ${url}`);
-        } else {
-          console.warn(`⚠️ Cashify: No price found → ${url}`);
+          console.log(`✅ Cashify (Axios): ₹${price} ← ${url}`);
+          return {
+            offers: [{
+              site: "Cashify",
+              price,
+              currency: "INR",
+              url: url,
+              ts: Date.now(),
+              title: q // Cashify specific usually exact match logic
+            }],
+            searchUrl: url
+          };
         }
       } catch (e) {
-        console.error("Cashify error:", e.message);
+        // ignore
       }
     }
-    return outs;
+
+    // If generic search url, return it even if no offers
+    const fallbackUrl = candidates.length > 0 ? candidates[0] : null;
+    return { offers: [], searchUrl: fallbackUrl };
   },
 };
 
 export default { cashifyAdapter };
 
 /* =================================================================== */
-/*                           Core Playwright                            */
+/*                           Core Fetching                             */
 /* =================================================================== */
+
+async function fetchCashifyPriceAxios(url) {
+  try {
+    const { data } = await axios.get(url, {
+      headers: {
+        'User-Agent': 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
+      },
+      timeout: 8000
+    });
+
+    const $ = cheerio.load(data);
+
+    // Selectors from your observation + generic ones
+    const selectors = [
+      'span.h1.text-primary-text-dark[itemprop="price"]',
+      'span[itemprop="price"]',
+      '.price',
+      'meta[itemprop="price"]',
+      // The one from your test_axios output might need regex on body if selectors fail, 
+      // but let's try structural first
+    ];
+
+    let price = null;
+
+    // 1. Meta tag check
+    const metaPrice = $('meta[itemprop="price"]').attr('content');
+    if (metaPrice) price = pickLikelyPrice(metaPrice);
+
+    // 2. CSS Selectors
+    if (!price) {
+      for (const sel of selectors) {
+        const text = $(sel).text();
+        if (text) {
+          const p = pickLikelyPrice(text);
+          if (p) { price = p; break; }
+        }
+      }
+    }
+
+    // 3. Regex on Body (fallback, effective for Cashify)
+    if (!price) {
+      const bodyText = $('body').text() || "";
+      price = pickLikelyPrice(bodyText);
+    }
+
+    if (price) {
+      console.log(`🚀 Cashify (Axios): Found ₹${price}`);
+      return { html: null, price };
+    }
+
+  } catch (e) {
+    if (e.response && e.response.status === 404) {
+      console.warn(`Cashify Axios 404 for ${url}`);
+      return null;
+    }
+    console.warn(`Cashify Axios error: ${e.message}`);
+  }
+  return null;
+}
 
 async function fetchCashifyPrice(url) {
   console.log("🧭 Launching headless browser for Cashify…");
@@ -52,8 +143,7 @@ async function fetchCashifyPrice(url) {
     timezoneId: "Asia/Kolkata",
     geolocation: { latitude: 28.6139, longitude: 77.2090 }, // New Delhi
     permissions: ["geolocation"],
-    userAgent:
-      "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/125.0 Safari/537.36",
+    userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/120.0.0.0 Safari/537.36'
   });
 
   const page = await context.newPage();
@@ -73,7 +163,7 @@ async function fetchCashifyPrice(url) {
     if (msg.type() === "error") console.warn("📜 Cashify console error:", msg.text());
   });
 
-  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 60000 });
+  await page.goto(url, { waitUntil: "domcontentloaded", timeout: 20000 });
 
   // Close any modals (cookies/location)
   await dismissOverlays(page);
@@ -85,8 +175,8 @@ async function fetchCashifyPrice(url) {
   await gentleScroll(page);
 
   // Let requests finish
-  await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {});
-  await page.waitForTimeout(1200).catch(() => {});
+  await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => { });
+  await page.waitForTimeout(1200).catch(() => { });
 
   // 1) Try dedicated selectors (product page markup you shared)
   let price =
@@ -130,9 +220,9 @@ async function fetchCashifyPrice(url) {
   if (!price && /\/buy-refurbished-mobile-phones\//i.test(url)) {
     const clicked = await clickFirstProductCard(page);
     if (clicked) {
-      await page.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => {});
-      await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => {});
-      await page.waitForTimeout(1000).catch(() => {});
+      await page.waitForLoadState("domcontentloaded", { timeout: 20000 }).catch(() => { });
+      await page.waitForLoadState("networkidle", { timeout: 20000 }).catch(() => { });
+      await page.waitForTimeout(1000).catch(() => { });
       price =
         (await readSelectors(page, [
           'span.h1.text-primary-text-dark[itemprop="price"]',
@@ -150,13 +240,19 @@ async function fetchCashifyPrice(url) {
     }
   }
 
-  const html = await page.content();
+  let html;
+  try {
+    html = await page.content();
 
-  if (DEBUG && !price) {
-    await dumpDebug(page, html, url);
+    if (DEBUG && !price) {
+      await dumpDebug(page, html, url);
+    }
+  } catch (e) {
+    console.warn("Cashify error during content fetching or debug dump:", e.message);
+  } finally {
+    await browser.close();
   }
 
-  await browser.close();
   console.log("✅ Playwright fetched Cashify HTML; DOM price:", price ?? "n/a");
   return { html, price };
 }
@@ -178,10 +274,10 @@ async function dismissOverlays(page) {
     try {
       const el = await page.$(sel);
       if (el) {
-        await el.click().catch(() => {});
-        await page.waitForTimeout(300).catch(() => {});
+        await el.click().catch(() => { });
+        await page.waitForTimeout(300).catch(() => { });
       }
-    } catch {}
+    } catch { }
   }
 }
 
@@ -197,7 +293,7 @@ async function maybeSetPincode(page, pincode) {
     ];
     for (const sel of clickers) {
       const el = await page.$(sel);
-      if (el) { await el.click().catch(()=>{}); await page.waitForTimeout(300).catch(()=>{}); }
+      if (el) { await el.click().catch(() => { }); await page.waitForTimeout(300).catch(() => { }); }
     }
 
     const inputs = [
@@ -210,15 +306,15 @@ async function maybeSetPincode(page, pincode) {
     for (const sel of inputs) {
       const field = await page.$(sel);
       if (field) {
-        await field.click({ clickCount: 3 }).catch(()=>{});
-        await field.type(pincode, { delay: 80 }).catch(()=>{});
-        await page.keyboard.press("Enter").catch(()=>{});
-        await page.waitForLoadState("networkidle", { timeout: 12000 }).catch(()=>{});
-        await page.waitForTimeout(600).catch(()=>{});
+        await field.click({ clickCount: 3 }).catch(() => { });
+        await field.type(pincode, { delay: 80 }).catch(() => { });
+        await page.keyboard.press("Enter").catch(() => { });
+        await page.waitForLoadState("networkidle", { timeout: 12000 }).catch(() => { });
+        await page.waitForTimeout(600).catch(() => { });
         break;
       }
     }
-  } catch {}
+  } catch { }
 }
 
 async function gentleScroll(page) {
@@ -231,7 +327,7 @@ async function gentleScroll(page) {
       }
       window.scrollTo(0, 0);
     });
-  } catch {}
+  } catch { }
 }
 
 async function readSelectors(page, selectors) {
@@ -248,7 +344,7 @@ async function readSelectors(page, selectors) {
       }
       const n = pickFromTextArray(texts);
       if (n) return n;
-    } catch {}
+    } catch { }
   }
   return null;
 }
@@ -263,7 +359,7 @@ async function clickFirstProductCard(page) {
   for (const sel of candidates) {
     const el = await page.$(sel);
     if (el) {
-      try { await el.click({ button: "left" }); return true; } catch {}
+      try { await el.click({ button: "left" }); return true; } catch { }
     }
   }
   return false;

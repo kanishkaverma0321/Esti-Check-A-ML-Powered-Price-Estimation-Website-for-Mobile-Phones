@@ -9,6 +9,7 @@ import * as cashifyMod from "../adapters/cashify.adapter.js";
 import * as cromaMod from "../adapters/croma.adapter.js";
 import * as olxMod from "../adapters/olx.adapter.js";
 import * as amazonMod from "../adapters/amazon.adapter.js";
+import * as sahivalueMod from "../adapters/sahivalue.adapter.js";
 
 // Config (override via .env)
 const DEFAULT_ADAPTER_TIMEOUT_MS = Number(process.env.ADAPTER_TIMEOUT_MS || 20000); // 20s
@@ -26,6 +27,7 @@ const modules = [
   { name: "Croma", mod: cromaMod },
   { name: "OLX", mod: olxMod },
   { name: "Amazon", mod: amazonMod },
+  { name: "Sahivalue", mod: sahivalueMod },
 ];
 
 const adapters = [];
@@ -35,6 +37,7 @@ for (const { name, mod } of modules) {
     mod?.cromaAdapter ||
     mod?.olxAdapter ||
     mod?.amazonAdapter ||
+    mod?.sahivalueAdapter ||
     mod?.default;
   if (adapter && typeof adapter.searchAndFetch === "function") {
     adapters.push(adapter);
@@ -44,6 +47,12 @@ for (const { name, mod } of modules) {
 }
 
 console.log(`🧩 Loaded ${adapters.length} adapters: ${adapters.map(a => a.siteName || a.site || "unknown").join(", ")}`);
+
+// // ---------- price sanity ----------
+function isValidPhonePrice(price) {
+  return Number.isFinite(price) && price >= 3000 && price <= 200000;
+}
+
 
 // ----------------- helpers -----------------
 function timeoutPromise(p, ms, name = "task") {
@@ -145,44 +154,69 @@ function dedupeKey(offer) {
 export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML }) {
   console.log("🚀 Starting aggregation across adapters...");
   console.log("🔎 Query args:", args);
-
+  let marketFairPrice = null;
   const tasks = adapters.map((adapter) =>
     limit(async () => {
       const siteName = adapter.siteName || adapter.site || "unknown";
       try {
         const rawResp = await runAdapterWithRetry(adapter, args);
 
-        // coerce single object -> array, handle falsy returns
         let offersArray = [];
-        if (Array.isArray(rawResp)) {
+        let searchUrl = null;
+
+        // NEW: Handle { offers: [], searchUrl: "..." } structure
+        if (rawResp && typeof rawResp === "object" && Array.isArray(rawResp.offers)) {
+          offersArray = rawResp.offers;
+          searchUrl = rawResp.searchUrl || null;
+        }
+        // LEGACY: Handle array return
+        else if (Array.isArray(rawResp)) {
           offersArray = rawResp;
-        } else if (rawResp && typeof rawResp === "object") {
+        }
+        // LEGACY: Handle single object return
+        else if (rawResp && typeof rawResp === "object") {
           offersArray = [rawResp];
-        } else {
-          offersArray = [];
         }
 
-        console.log(`🔎 ${siteName} raw response type=${typeof rawResp} length=${offersArray.length}`);
+        console.log(`🔎 ${siteName} raw items=${offersArray.length}, searchUrl=${searchUrl || 'N/A'}`);
 
         const normalized = offersArray.map((o) => normalizeOffer(o, siteName)).filter(Boolean);
         console.log(`✅ ${siteName}: returned ${normalized.length} normalized offers`);
-        return normalized;
+
+        return {
+          site: siteName,
+          offers: normalized,
+          searchUrl
+        };
+
       } catch (err) {
         console.error(`❌ ${siteName} adapter error:`, (err && err.message) ? err.message : err);
-        return [];
+        return { site: siteName, offers: [], searchUrl: null, error: err.message };
       }
     })
   );
 
   // execute adapter tasks
+  // execute adapter tasks
   const settled = await Promise.allSettled(tasks);
   const all = [];
+  const searchLinks = [];
+
   for (const s of settled) {
-    if (s.status === "fulfilled" && Array.isArray(s.value)) all.push(...s.value);
+    if (s.status === "fulfilled" && s.value) {
+      // Collect offers
+      if (Array.isArray(s.value.offers)) {
+        all.push(...s.value.offers);
+      }
+      // Collect search link
+      if (s.value.site && s.value.searchUrl) {
+        searchLinks.push({ site: s.value.site, url: s.value.searchUrl });
+      }
+    }
   }
 
   // DEBUG: show pre-dedupe offers
-  console.log("🔍 Pre-dedupe offers (raw):", JSON.stringify(all.map(o => ({site:o.site, price:o.price, url:o.url, sourceId:o.sourceId, title:o.title})), null, 2));
+  console.log("🔍 Pre-dedupe offers (raw):", JSON.stringify(all.map(o => ({ site: o.site, price: o.price, url: o.url, sourceId: o.sourceId, title: o.title })), null, 2));
 
   // deduplicate
   const seen = new Set();
@@ -201,40 +235,67 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
     }
   }
 
-  // split offers with/without price for sorting
-  const withPrice = filtered.filter(f => f.price != null);
-  const withoutPrice = filtered.filter(f => f.price == null);
-  if (withoutPrice.length > 0) {
-    console.warn(`⚠️ ${withoutPrice.length} offers missing numeric price — they will be returned but not sent to ML`);
+  console.log("🔍 Post-dedupe offers:", filtered.length);
+
+  // ---------------- FINAL PRICE SANITY GATE ----------------
+  const validOffers = filtered.filter(
+    o => {
+      const isValid = o.price != null && isValidPhonePrice(o.price);
+      if (!isValid) console.warn(`⚠️ Filtering out invalid price: ${o.price} from ${o.site}`);
+      return isValid;
+    }
+  );
+
+  if (validOffers.length === 0) {
+    console.warn("⚠️ No valid phone prices after filtering.");
   }
 
-  // sort by price (nulls last)
-  withPrice.sort((a, b) => (a.price || Infinity) - (b.price || Infinity));
-  const sorted = [...withPrice, ...withoutPrice];
+  // sort valid offers by price (ascending)
+  validOffers.sort((a, b) => a.price - b.price);
 
-  console.log(`✅ Aggregated ${sorted.length} total deduplicated offers.`);
+  console.log(
+    "✅ Valid offers after price filtering (FULL):",
+    validOffers.map(o => ({ site: o.site, price: o.price, url: o.url }))
+  );
+
+  // -------- MARKET FAIR PRICE (always computed) --------
+
+  const numericPrices = validOffers
+    .map(o => o.price)
+    .filter(p => Number.isFinite(p))
+    .sort((a, b) => a - b);
+
+  if (numericPrices.length === 1) {
+    marketFairPrice = numericPrices[0];
+  } else if (numericPrices.length > 1) {
+    const mid = Math.floor(numericPrices.length / 2);
+    marketFairPrice =
+      numericPrices.length % 2 === 1
+        ? numericPrices[mid]
+        : Math.round((numericPrices[mid - 1] + numericPrices[mid]) / 2);
+  }
+  console.log("💰 marketFairPrice:", marketFairPrice);
 
   // ML enrichment (batch) for priceful offers
   // ---------------- ML enrichment (batch) ----------------
-    // ---------------- ML enrichment (batch) & market-label override ----------------
+  // ---------------- ML enrichment (batch) & market-label override ----------------
   if (options.useML) {
     try {
       // Build numeric prices and compute market fair price (median)
-      const numericPrices = sorted.filter(s => s.price != null).map(s => Number(s.price)).sort((a,b) => a - b);
-      let marketFairPrice = null;
-      if (numericPrices.length === 1) marketFairPrice = numericPrices[0];
-      else if (numericPrices.length > 1) {
-        const mid = Math.floor(numericPrices.length / 2);
-        marketFairPrice = numericPrices.length % 2 === 1
-          ? numericPrices[mid]
-          : Math.round((numericPrices[mid - 1] + numericPrices[mid]) / 2);
-      }
+      // const numericPrices = validOffers.map(o => o.price);  
+      // if (numericPrices.length === 1) marketFairPrice = numericPrices[0];
+      // else if (numericPrices.length > 1) {
+      //   const mid = Math.floor(numericPrices.length / 2);
+      //   marketFairPrice = numericPrices.length % 2 === 1
+      //     ? numericPrices[mid]
+      //     : Math.round((numericPrices[mid - 1] + numericPrices[mid]) / 2);
+      // }
 
       console.log('🔎 marketFairPrice computed (median):', marketFairPrice);
 
       // First — set market-derived fields deterministically for every priced offer.
-      for (let i = 0; i < sorted.length; i++) {
-        const offer = sorted[i];
+      for (let i = 0; i < validOffers.length; i++) {
+        const offer = validOffers[i];
         if (offer.price == null || !marketFairPrice) {
           offer.market_fair_price = marketFairPrice;
           offer.ratio = null;
@@ -255,8 +316,8 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
       // overwrite the market-derived label unless it returns a non-null label explicitly.
       const toPredict = [];
       const idxMap = [];
-      for (let i = 0; i < sorted.length; i++) {
-        const offer = sorted[i];
+      for (let i = 0; i < validOffers.length; i++) {
+        const offer = validOffers[i];
         if (offer.price == null) continue;
         toPredict.push({
           canonical_model: offer.canonical_model || offer.title || "__missing__",
@@ -272,7 +333,7 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
 
       if (toPredict.length > 0) {
         const mlResponses = await mlClient.batchPredict(toPredict);
-        console.log('🔮 ML outputs sample:', mlResponses && mlResponses.slice ? mlResponses.slice(0,5) : mlResponses);
+        console.log('🔮 ML outputs sample:', mlResponses && mlResponses.slice ? mlResponses.slice(0, 5) : mlResponses);
 
         for (let j = 0; j < mlResponses.length; j++) {
           const resp = mlResponses[j] || {};
@@ -289,9 +350,9 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
           // If ML returned a ratio/predicted_price we can merge it too
           if (resp.ratio) mlFields.ratio = resp.ratio;
           if (resp.predicted_price && !mlFields.ratio) {
-            mlFields.ratio = Number((sorted[i].price / resp.predicted_price).toFixed(3));
+            mlFields.ratio = Number((validOffers[i].price / resp.predicted_price).toFixed(3));
           }
-          sorted[i] = { ...sorted[i], ...mlFields };
+          validOffers[i] = { ...validOffers[i], ...mlFields };
         }
         console.log(`🔮 ML enrichment completed (requested ${toPredict.length}).`);
       } else {
@@ -302,7 +363,7 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
     }
   } else {
     // If ML disabled — ensure market fields exist
-    for (const f of sorted) {
+    for (const f of validOffers) {
       f.ml_model_used = false;
       f.predicted_price = null;
       // ensure ratio/label computed from market price if possible
@@ -316,7 +377,21 @@ export async function aggregateOffers(args = {}, options = { useML: ENABLE_ML })
 
 
 
-  return sorted;
+  // Sort 'filtered' so valid prices come first, then others
+  filtered.sort((a, b) => {
+    if (a.price != null && b.price != null) return a.price - b.price;
+    if (a.price != null) return -1;
+    if (b.price != null) return 1;
+    return 0;
+  });
+
+  return {
+    fair_price: marketFairPrice ?? (validOffers[0]?.price ?? null),
+    best_offer: validOffers.length > 0 ? validOffers[0] : null,
+    offers: filtered, // Return all offers (including invalid/null price)
+    searchLinks       // Return collected search URLs
+  };
+
 }
 
 export default { aggregateOffers };
